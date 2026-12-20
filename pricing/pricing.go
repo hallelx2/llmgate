@@ -88,6 +88,9 @@ func Lookup(model string) (Price, bool) {
 	if p, ok := lookupExact(googlePrices, model); ok {
 		return p, true
 	}
+	if p, ok := lookupExact(anthropicPrices, model); ok {
+		return p, true
+	}
 
 	if snap != nil {
 		if p, ok := lookupIn(snap.prices, model); ok {
@@ -95,6 +98,9 @@ func Lookup(model string) (Price, bool) {
 		}
 	}
 	if p, ok := lookupGoogle(model); ok {
+		return p, true
+	}
+	if p, ok := lookupAnthropic(model); ok {
 		return p, true
 	}
 
@@ -316,6 +322,9 @@ func KnownModels() []string {
 		seen[k] = struct{}{}
 	}
 	for k := range googlePrices {
+		seen[k] = struct{}{}
+	}
+	for k := range anthropicPrices {
 		seen[k] = struct{}{}
 	}
 
