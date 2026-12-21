@@ -27,6 +27,16 @@ var systemOnePrices = map[string]Price{
 	"jev-1.13.0":  {InputPerMTok: 0.042, OutputPerMTok: 0},
 	"jev-latest":  {InputPerMTok: 0.042, OutputPerMTok: 0},
 	"jev-preview": {InputPerMTok: 0.042, OutputPerMTok: 0},
+
+	// Google's Decisions API — read from
+	// cloud.google.com/vertex-ai/generative-ai/pricing on 2026-12-21.
+	//
+	// The global-endpoint Standard PayGo list price. Google lists the us
+	// and eu multi-region endpoints at 10% more ($0.11) and Priority PayGo
+	// at $0.18 global / $0.198 multi-region; judge/gemini applies both
+	// uplifts itself, as the vertex provider does for regional Gemini 3.
+	// Output tokens are never billed: the zero is a real rate.
+	"gemini-decision-2": {InputPerMTok: 0.10, OutputPerMTok: 0},
 }
 
 // lookupSystemOne resolves a model against the hand-maintained table.
