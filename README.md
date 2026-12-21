@@ -600,7 +600,7 @@ _ = j.Warm(ctx) // optional: connection and tokenizer ready before the first cal
 
 ### TypeSafe Jev, a hosted API
 
-The one `Judge` implementation is [TypeSafe](https://docs.typesafe.ai)'s **Jev**, in `judge/typesafe`. Jev is a hosted API: every request sends the state to `api.typesafe.ai`. It lives under `judge/` rather than `provider/` because nothing in it implements `Client`.
+The first `Judge` implementation is [TypeSafe](https://docs.typesafe.ai)'s **Jev**, in `judge/typesafe`; the second is Google's Gemini Decision 2, in `judge/gemini` (below). Jev is a hosted API: every request sends the state to `api.typesafe.ai`. It lives under `judge/` rather than `provider/` because nothing in it implements `Client`.
 
 Read from [docs.typesafe.ai/models](https://docs.typesafe.ai/models) on 2026-10-12:
 
@@ -631,6 +631,44 @@ go test -tags live -v -run TestLive ./judge/typesafe/
 ```
 
 `TestLiveLatencyScaling` is the one to re-run when the model version moves: it holds the state fixed, varies the question count, and fails if 20 questions cost more than five times one.
+
+### Google Gemini Decision 2, on the Decisions API
+
+`judge/gemini` implements `Judge` on Google's [Decisions API](https://docs.cloud.google.com/gemini/platform/models/capabilities/decisions), whose model is `gemini-decision-2` (Preview since December 2026). It asks the same three primitives against one shared input in one prefill pass, so code written against `Judge` runs on it unchanged.
+
+Read from Google's docs and [pricing page](https://cloud.google.com/vertex-ai/generative-ai/pricing) on 2026-12-21:
+
+| | Gemini Decision 2 (`gemini-decision-2`) |
+|---|---|
+| Price | $0.10 per million input tokens on `global`, $0.11 on `us` and `eu`; Priority PayGo $0.18 / $0.198. Input counts the content and every question. **Output is never billed** |
+| Limits | 1 to 1,000 questions per request; 262,144 input tokens; 2 to 255 choice options (names up to 128 characters) or score levels |
+| Endpoints | `global`, `us`, `eu` multi-regions only; no single-region locations, no Provisioned Throughput, no data-residency commitment in Preview |
+| Input | text, or text with image, audio, video and PDF blocks. This package sends text |
+
+What the package absorbs so callers do not see it:
+
+- `State` is sent as `input`; a structured state is serialised to JSON text, as Google's docs prescribe. Structured `Instructions` are sent as their JSON, because the API takes text only.
+- A noul's `Criteria` become `true_description` / `false_description`. A choice option with no description is sent with its name as the description.
+- Question keys must match `^[A-Za-z0-9_-]{1,64}$`. An ID that does not is sent under a generated key and mapped back; an ID that does is sent as itself.
+- A batch over 1,000 questions is split into requests of at most 1,000 over the same input, sent concurrently and merged. Each request bills the input again.
+- A safety block (a 200 with `prompt_feedback.block_reason` and no answers) is an `ErrClassContent` error, never an empty judgment.
+- Cost applies Google's regional and Priority uplifts to the table rate in `pricing/systemone.go`.
+
+```go
+j, err := gemini.New(ctx, gemini.Config{
+	Project:  "my-project", // or GOOGLE_CLOUD_PROJECT, or the credentials' project
+	Location: "us",         // default; "eu" and "global" also served
+})
+judge := retry.NewJudge(retry.Config{MaxRetries: 3})(limit.Judge(limit.New(limit.Config{}))(j))
+```
+
+Auth is a Google OAuth token: `GOOGLE_OAUTH_ACCESS_TOKEN` when set, otherwise Application Default Credentials. User credentials also need a quota project (`QuotaProject`, `GOOGLE_CLOUD_QUOTA_PROJECT`, or the one in the ADC file), or the API answers 403 `USER_PROJECT_MISSING`.
+
+The default location is `us`, not `global`: on 2026-12-20 the global endpoint answered every call from one project with 429 while `us` and `eu` answered. Shared capacity does refuse bursts (8 of 30 concurrent calls got 429 the same day), so wrap it in `retry` and `limit` as above, or set `Priority` to pay for Priority PayGo. Errors map as for TypeSafe, plus 400 over the token limit → `context_length`, other 400/404 → `bad_request`, 504 → `timeout`.
+
+```bash
+DECISIONS_LIVE=1 GOOGLE_CLOUD_PROJECT=my-project go test -v -run TestLive ./judge/gemini/
+```
 
 ## Testing without spending money
 
